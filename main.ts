@@ -1,33 +1,46 @@
-import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { extname, join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+// Anagram Rush — make.fun word-game entry (Node 22, standard library only).
+//
+// The game is this directory's game/ folder: plain static files a desktop browser
+// loads offline (game/index.html, no library, no network request). This program
+// hands the game in: it copies game/ and screenshots/ from beside this file to
+// /output and writes /output/dossier.json, the summary the judge reads, with the
+// vendored make.fun library. It must finish fast and exit 0: the grader gives a
+// run 10 seconds, and a program that serves or waits (like the old server
+// main.ts this replaces) times out and fails.
+//
+// Run it locally with MAKEFUN_OUTPUT_DIR standing in for /output:
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-const root: string = dirname(fileURLToPath(import.meta.url));
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildDossier, type DossierCaps } from './vendor/makefun-game.ts';
 
-const types: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".png": "image/png",
-  ".md": "text/markdown; charset=utf-8",
+const here = fileURLToPath(new URL('.', import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+
+mkdirSync(out, { recursive: true });
+cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
+mkdirSync(join(out, 'screenshots'), { recursive: true });
+if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+
+// The scorer's own caps (reference/gate.json): only text_max_bytes shapes the
+// bytes; the others refuse an entry the scorer would refuse (more than 4
+// screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of
+// game files, in all, or a path under game/ over 1000 bytes).
+const caps: DossierCaps = {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+  game_path_max_bytes: 1000,
 };
-
-const server = createServer(async (req, res) => {
-  const path: string = req.url === "/" ? "/index.html" : (req.url ?? "/index.html");
-  const file: string = join(root, decodeURIComponent(path));
-  try {
-    const data: Buffer = await readFile(file);
-    res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
-    res.end(data);
-  } catch {
-    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Not found");
-  }
-});
-
-const port: number = Number(process.env.PORT ?? 3000);
-server.listen(port, () => {
-  console.log(`Anagram Rush live at http://localhost:${port}/`);
-});
+try {
+  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+} catch (err) {
+  // buildDossier stops at its first refusal; print it and exit 1. The grader
+  // keeps a run's output from you, so a local run (above) is where you read
+  // this before you submit.
+  console.error('main.ts: no dossier.json written:', err instanceof Error ? err.message : err);
+  process.exitCode = 1;
+}
