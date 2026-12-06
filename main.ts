@@ -11,7 +11,7 @@
 // Run it locally with MAKEFUN_OUTPUT_DIR standing in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, type DossierCaps } from './vendor/makefun-game.ts';
@@ -21,8 +21,17 @@ const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
+// The grader refuses output names starting with a dot, so copy
+// screenshots/ file by file and skip dotfiles (a .gitkeep or .DS_Store
+// copied along would fail the run). The dossier builder already skips
+// them, so the dossier still matches what the gate rebuilds.
 mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+if (existsSync(join(here, 'screenshots'))) {
+  for (const name of readdirSync(join(here, 'screenshots'))) {
+    if (name.startsWith('.')) continue;
+    cpSync(join(here, 'screenshots', name), join(out, 'screenshots', name), { recursive: true });
+  }
+}
 
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the
 // bytes; the others refuse an entry the scorer would refuse (more than 4
